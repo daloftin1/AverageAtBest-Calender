@@ -9,7 +9,7 @@
     </section>
     <div class="planner-layout">
         <section class="agenda" aria-labelledby="agenda-title" id="day-events">
-            <div class="agenda-heading"><h2 id="agenda-title">{{ profile_label }} events</h2><span class="event-total">{{ events|length }}</span></div>
+            <div class="agenda-heading"><h2 id="agenda-title">{{ profile_label }} events</h2><span class="event-total">{{ agenda_size }}</span></div>
             <div class="agenda-scroll" tabindex="0" role="region" aria-label="Scrollable events">
             {% if incoming_calendar_shares %}<p class="shared-calendars">Shared with you: {% for share in incoming_calendar_shares %}{{ share.owner.username }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
             {% if selected_date %}
@@ -17,17 +17,24 @@
                 <h3>{{ selected_date|date:'l, F j, Y' }}</h3>
                 <a href="?profile={{ active_profile }}" class="clear-day">Show today &amp; upcoming</a>
             </div>
-            {% include 'event_list.html' with event_group=events empty_message='No events on this day in this profile.' %}
+            {% include 'event_list.html' with event_group=day_agenda empty_message='No events on this day in this profile.' %}
             {% else %}
             <h3 class="section-label">Today</h3>
-            {% include 'event_list.html' with event_group=today_events empty_message='Nothing scheduled today.' %}
+            {% include 'event_list.html' with event_group=today_agenda empty_message='Nothing scheduled today.' %}
             <h3 class="section-label">Upcoming</h3>
-            {% include 'event_list.html' with event_group=upcoming_events empty_message='No upcoming events in this profile.' %}
+            {% include 'event_list.html' with event_group=upcoming_agenda empty_message='No upcoming events in this profile.' %}
             {% endif %}
 
-            <button type="button" id="enableNotifications">
-                Enable Sound Notifications
-            </button>
+            <div id="reminderPreferences"{% if active_profile == 'holidays' %} hidden{% endif %} data-user-id="{{ user.pk }}">
+                <label><input type="checkbox" id="enableNotifications"> Sound notifications</label>
+                <label for="reminderMinutes">Remind me</label>
+                <select id="reminderMinutes">
+                    <option value="5">5 minutes before</option>
+                    <option value="15">15 minutes before</option>
+                    <option value="30">30 minutes before</option>
+                    <option value="60" selected>60 minutes before</option>
+                </select>
+            </div>
 
             <div class="event-list">
                 {% for event in events %}
@@ -42,7 +49,6 @@
                     <div class="event-summary">
                         <h3>{{ event.title }}</h3>
                         <p class="event-date">{{ event.date|date:'l, F j' }}
-                            {{ event.date|date:'l, F j'}}
                             {% if event.time %}
                                 at {{ event.time|time:'g:i A'}}
                             {% endif %}
@@ -66,9 +72,11 @@
                     </div>
                 </article>
                 {% empty %}
+                {% if active_profile != 'holidays' and not agenda_size %}
                 <div class="empty-state">
                     <p>No events yet.</p>
                 </div>
+                {% endif %}
                 {% endfor %}
             </div>
         </section>
@@ -80,6 +88,15 @@
                 </a>
                 {% endfor %}
             </nav>
+            {% if active_profile == 'all' %}
+            <form method="post" class="holiday-preference">
+                {% csrf_token %}
+                <button class="button button-compact button-secondary" type="submit" name="show_holidays"
+                        value="{% if show_holidays %}0{% else %}1{% endif %}">
+                    {% if show_holidays %}Hide holidays{% else %}Show holidays{% endif %}
+                </button>
+            </form>
+            {% endif %}
             <section class="month-card" aria-labelledby="month-title">
                 <div class="calendar-toolbar">
                 <nav class="month-navigation" aria-label="Month navigation">
@@ -90,7 +107,9 @@
                     </div>
                 </nav>
         <div class="calendar-actions">
+            {% if active_profile != 'holidays' %}
             <a class="button button-compact button-primary" href="{% url 'add_event' %}?profile={{ active_profile }}">Add event</a>
+            {% endif %}
             <a class="button button-compact button-secondary" href="{% url 'share_calendar' %}">Share calendar</a>
         </div>
                 </div>
@@ -101,22 +120,20 @@
                     {% else %}
                     <a class="day day-link{% if day.count >= 3 %} canon-day{% endif %}{% if day.is_today %} today{% endif %}{% if day.selected %} selected-day{% endif %}" data-profile="{{ active_profile }}"
                        href="?profile={% if day.count >= 3 %}all{% else %}{{ active_profile }}{% endif %}&amp;date={{ day.date|date:'Y-m-d' }}#day-events"
-                       aria-label="{{ day.date|date:'F j, Y' }}: {{ day.count }} event{{ day.count|pluralize }}{% if day.selected %}, selected{% endif %}"
+                       aria-label="{{ day.date|date:'F j, Y' }}: {{ day.count }} event{{ day.count|pluralize }}{% if day.holidays %}, {{ day.holidays|join:", " }}{% endif %}{% if day.selected %}, selected{% endif %}"
                        {% if day.is_today %}aria-current="date"{% endif %}>
 
-                        {% if day.count >= 3 %}
-                        <span class="day-indicators" title="{{ day.summary }}">
-                            {% include 'astral_marker.html' with marker_profiles=day.profiles marker_date=day.number %}
-                            <span class="day-tooltip">{{ day.count }} events · {{ day.summary }}</span>
-                        </span>
-                        {% else %}
-                        <span>{{ day.number }}</span>
-                        {% if day.count %}
-                        <span class="day-indicators" title="{{ day.summary }}">
-                            {% for event in day.markers %}<i class="profile-dot" data-profile="{{ event.profile }}" aria-hidden="true"></i>{% endfor %}
-                            <span class="day-tooltip">{{ day.summary }}</span>
-                        </span>
-                        {% endif %}
+                        {% if day.count < 3 %}<span>{{ day.number }}</span>{% endif %}
+                        {% if day.count or day.holidays %}
+                            <span class="day-indicators" title="{{ day.summary }}{% if day.holidays %}{% if day.summary %} · {% endif %}{{ day.holidays|join:", " }}{% endif %}">
+                                {% if day.count >= 3 %}
+                                    {% include 'astral_marker.html' with marker_profiles=day.profiles marker_date=day.number %}
+                                {% else %}
+                                    {% for event in day.markers %}<i class="profile-dot" data-profile="{{ event.profile }}" aria-hidden="true"></i>{% endfor %}
+                                {% endif %}
+                                {% if day.holidays %}<i class="profile-dot holiday-dot" data-profile="holidays" aria-hidden="true"></i>{% endif %}
+                                <span class="day-tooltip">{% if day.count >= 3 %}{{ day.count }} events · {% endif %}{{ day.summary }}{% if day.holidays %}{% if day.summary %} · {% endif %}{{ day.holidays|join:", " }}{% endif %}</span>
+                            </span>
                         {% endif %}
                     </a>
                     {% endif %}
@@ -131,7 +148,7 @@
                     <span class="canon-details"><span class="canon-eyebrow">Upcoming canon event</span><strong>{{ upcoming_canon.date|date:'l, F j, Y' }}</strong><span class="canon-meta">{% if upcoming_canon.date == today %}Today · {% endif %}{{ upcoming_canon.count }} events · All profiles</span></span>
                     <span class="canon-open" aria-hidden="true">&#8599;</span>
                 </a>
-                {% else %}
+                {% elif active_profile != 'holidays' %}
                 <div class="upcoming-canon canon-empty"><span class="canon-details"><span class="canon-eyebrow">Upcoming canon event</span><span class="canon-meta">No days with 3+ events ahead.</span></span></div>
                 {% endif %}
             </section>
@@ -145,65 +162,83 @@
     </audio>
 
     <script>
-        const notifiedEvents = new Set();
-
-        function playEventNotification() {
+        (() => {
+            const preferences = document.getElementById("reminderPreferences");
+            const sound = document.getElementById("enableNotifications");
+            const leadTime = document.getElementById("reminderMinutes");
             const audio = document.getElementById("eventNotification");
+            const storagePrefix = `calendar-reminders:${preferences.dataset.userId}:`;
+            const preferenceKey = storagePrefix + "preferences";
+            const historyKey = storagePrefix + "history";
+            const notified = new Map();
+            let playbackPending = false;
 
-            if (audio) {
-                audio.currentTime = 0;
-                audio.play().catch(console.error);
-            }
-        }
-
-        function checkUpcomingEvents() {
-            const now = new Date();
-            const events = document.querySelectorAll(".event-row");
-
-            events.forEach(event => {
-                const eventId = event.dataset.eventId;
-                const eventDate = event.dataset.eventDate;
-                const eventTime = event.dataset.eventTime;
-
-                if (!eventId || !eventDate || !eventTime) return;
-
-                const startTime = new Date(`${eventDate}T${eventTime}`);
-                const minutesUntil = (startTime - now) / 60000;
-
-                if (
-                    minutesUntil >= 0 &&
-                    minutesUntil <= 60 &&
-                    !notifiedEvents.has(eventId)
-                ) {
-                    playEventNotification();
-                    notifiedEvents.add(eventId);
-                }
-            });
-        }
-
-        // Checks every time the page is loaded which means it will play every time the user reloads, might want to change this
-        checkUpcomingEvents();
-
-        // Check for events every 30 seconds, might want to make it check every time the user's clock increases by a minute
-        setInterval(checkUpcomingEvents, 30000);
-
-        document.getElementById("enableNotifications")
-            .addEventListener("click", async () => {
-                const audio = document.getElementById("eventNotification");
-
+            function readStorage(key) {
                 try {
-                    await audio.play();
-                    audio.pause();
-                    audio.currentTime = 0;
-
-                    document.getElementById("enableNotifications").textContent =
-                        "Sound Notifications Enabled";
-
-                    checkUpcomingEvents();
-                } catch(error) {
-                    console.error("Could not enable sound:", error);
+                    return JSON.parse(localStorage.getItem(key));
+                } catch {
+                    return null;
                 }
+            }
+
+            function writeStorage(key, value) {
+                try {
+                    localStorage.setItem(key, JSON.stringify(value));
+                } catch {
+                    return;
+                }
+            }
+
+            const saved = readStorage(preferenceKey);
+            sound.checked = saved?.enabled === true;
+            leadTime.value = ["5", "15", "30", "60"].includes(saved?.minutes) ? saved.minutes : "60";
+
+            async function checkUpcomingEvents() {
+                if (!sound.checked || playbackPending) return;
+
+                const now = Date.now();
+                for (const [key, start] of notified) {
+                    if (start < now) notified.delete(key);
+                }
+
+                const history = readStorage(historyKey) || {};
+                const due = new Map();
+                const windowMs = Number(leadTime.value) * 60000;
+                for (const { dataset } of document.querySelectorAll("[data-event-id][data-event-date][data-event-time]")) {
+                    const { eventId, eventDate, eventTime } = dataset;
+                    if (!eventId || !eventDate || !eventTime) continue;
+
+                    const start = new Date(`${eventDate}T${eventTime}`).getTime();
+                    const key = `${eventId}:${eventDate}T${eventTime}`;
+                    if (start >= now && start - now <= windowMs && !notified.has(key) && !history[key]) {
+                        due.set(key, start);
+                    }
+                }
+                if (!due.size) return;
+
+                playbackPending = true;
+                try {
+                    audio.currentTime = 0;
+                    await audio.play();
+                    for (const [key, start] of due) notified.set(key, start);
+                    const latestHistory = Object.entries(readStorage(historyKey) || {});
+                    const activeHistory = latestHistory.filter(([, start]) => start >= now);
+                    writeStorage(historyKey, Object.fromEntries([...activeHistory, ...notified]));
+                } catch {
+                    return;
+                } finally {
+                    playbackPending = false;
+                }
+            }
+
+            preferences.addEventListener("change", () => {
+                writeStorage(preferenceKey, { enabled: sound.checked, minutes: leadTime.value });
+                checkUpcomingEvents();
             });
+            document.addEventListener("click", checkUpcomingEvents);
+            checkUpcomingEvents();
+            setInterval(checkUpcomingEvents, 30000);
+        })();
     </script>
 </main>
 {% endblock %}
