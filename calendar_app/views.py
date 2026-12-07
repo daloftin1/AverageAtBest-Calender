@@ -230,6 +230,7 @@ def calendar_view(request):
         'incoming_calendar_shares': calendar_shares,
         'is_shared_events': is_shared_events,
         'active_calendar_id': 'shared' if is_shared_events else active_calendar.id,
+        'owned_calendar_count': Calendar.objects.filter(owner=request.user).count(),
     })
 
 

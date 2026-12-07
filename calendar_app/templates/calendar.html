@@ -102,13 +102,16 @@
                             </span>
                         {% endif %}
                         {% if calendar.owner == user %}
-                            <a class="button button-compact button-secondary" href="{% url 'rename_calendar' calendar.id %}">Rename</a>
-                            <form method="post" action="{% url 'delete_calendar' calendar.id %}" style="display:inline;"
-                                  onsubmit="return confirm('Are you sure you want to delete this calendar? This action cannot be undone.');">
-                                {% csrf_token %}
-                                <button class="button button-compact button-secondary" type="submit">Delete</button>
-                            </form>
-                        {% endif %}
+                        <a class="button button-compact button-secondary" href="{% url 'rename_calendar' calendar.id %}">Rename</a>
+                    {% endif %}
+
+                    {% if calendar.owner == user and owned_calendar_count > 1 %}
+                        <form method="post" action="{% url 'delete_calendar' calendar.id %}" style="display:inline;"
+                              onsubmit="return confirm('Are you sure you want to delete this calendar? This action cannot be undone.');">
+                            {% csrf_token %}
+                            <button class="button button-compact button-secondary" type="submit">Delete</button>
+                        </form>
+                    {% endif %}
                     </li>
                     {% endfor %}
                     <li class = "calendar-manager-item">
