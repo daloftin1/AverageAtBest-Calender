@@ -8,7 +8,7 @@ from django.test import override_settings
 from django.urls import reverse
 
 from .holidays import us_holidays
-from .models import CalendarShare, Event
+from .models import CalendarShare, Event, Calendar 
 
 
 class CalendarAuthenticationTests(TestCase):
@@ -27,14 +27,16 @@ class CalendarAuthenticationTests(TestCase):
 
         user = User.objects.get(username='calendar-user')
         self.assertEqual(user.email, 'calendar-user@example.com')
-        response = self.client.post(reverse('add_event'), {
+        user_calendar = Calendar.objects.get(owner=user)
+        response = self.client.post(reverse('add_event') + '?calendar_id=' + str(user_calendar.id), {
             'title': 'My event',
-            'date': '2026-11-01',
+            'date': date.today().isoformat(),
             'description': 'Private event',
             'profile': 'work',
         })
-        self.assertRedirects(response, reverse('calendar') + '?profile=all')
+        self.assertRedirects(response, reverse('calendar') + '?profile=all&calendar_id=' + str(user_calendar.id))
         self.assertEqual(Event.objects.get().user, user)
+        self.assertEqual(Event.objects.get().calendar, user_calendar)
 
     def test_registration_rejects_an_email_already_used_case_insensitively(self):
         User.objects.create_user(
@@ -56,9 +58,12 @@ class CalendarAuthenticationTests(TestCase):
     def test_users_only_see_their_own_events(self):
         first = User.objects.create_user('first', password='strong-pass-123')
         second = User.objects.create_user('second', password='strong-pass-123')
-        Event.objects.create(user=first, title='First event', date='2026-11-01')
-        Event.objects.create(user=second, title='Second event', date='2026-11-02')
 
+        first_calendar = Calendar.objects.create(owner=first, name='First Calendar')
+        second_calendar = Calendar.objects.create(owner=second, name='Second Calendar')
+        
+        Event.objects.create(user=first, title='First event', date=date.today(), calendar=first_calendar)
+        Event.objects.create(user=second, title='Second event', date=date.today(), calendar=second_calendar)
         self.client.force_login(first)
         response = self.client.get(reverse('calendar'))
         self.assertContains(response, 'First event')
@@ -67,12 +72,16 @@ class CalendarAuthenticationTests(TestCase):
     def test_individual_event_can_be_shared(self):
         owner = User.objects.create_user('owner', password='pass')
         viewer = User.objects.create_user('viewer', password='pass')
-        event = Event.objects.create(user=owner, title='Shared event', date='2026-11-01')
-        event.shared_with.add(viewer)
 
+        owner_calendar = Calendar.objects.create(owner=owner, name='Owner Calendar')
+
+        
+        event = Event.objects.create(user=owner, title='Shared event', date=date.today(), calendar=owner_calendar)
+        event.shared_with.add(viewer)
         self.client.force_login(viewer)
-        response = self.client.get(reverse('calendar'))
+        response = self.client.get(reverse('calendar'), {'calendar_id': 'shared'})
         self.assertContains(response, 'Shared event')
+
 
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
     def test_calendar_can_be_shared_by_email_and_sends_notification(self):
@@ -82,15 +91,16 @@ class CalendarAuthenticationTests(TestCase):
         viewer = User.objects.create_user(
             'viewer', password='pass', email='Viewer@example.com'
         )
+        owner_calendar = Calendar.objects.create(owner=owner, name='Owner Calendar')
         self.client.force_login(owner)
 
-        response = self.client.post(reverse('share_calendar'), {
+        response = self.client.post(reverse('share_calendar') + '?calendar_id=' + str(owner_calendar.id),{
             'username': 'viewer@example.com',
             'permission': CalendarShare.READ,
         })
 
-        self.assertRedirects(response, reverse('share_calendar'))
-        self.assertTrue(CalendarShare.objects.filter(owner=owner, viewer=viewer).exists())
+        self.assertRedirects(response, reverse('share_calendar')+ '?calendar_id=' + str(owner_calendar.id))
+        self.assertTrue(CalendarShare.objects.filter(calendar=owner_calendar, viewer=viewer,permission=CalendarShare.READ, status='pending').exists())
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ['Viewer@example.com'])
         self.assertIn(reverse('calendar'), mail.outbox[0].body)
@@ -103,8 +113,9 @@ class CalendarAuthenticationTests(TestCase):
         viewer = User.objects.create_user(
             'viewer', password='pass', email='viewer@example.com'
         )
+        owner_calendar = Calendar.objects.create(owner=owner, name='Owner Calendar')
         event = Event.objects.create(
-            user=owner, title='Shared event', date='2026-11-01'
+            user=owner, title='Shared event', date=date.today(), calendar = owner_calendar
         )
         self.client.force_login(owner)
 
@@ -112,7 +123,7 @@ class CalendarAuthenticationTests(TestCase):
             'username': 'viewer@example.com',
         })
 
-        self.assertRedirects(response, reverse('share_event', args=[event.id]))
+        self.assertRedirects(response, reverse('share_event', args=[event.id])+ '?profile=all&calendar_id=' + str(owner_calendar.id))
         self.assertTrue(event.shared_with.filter(id=viewer.id).exists())
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn('Shared event', mail.outbox[0].body)
@@ -120,16 +131,15 @@ class CalendarAuthenticationTests(TestCase):
     def test_calendar_edit_permission_is_enforced(self):
         owner = User.objects.create_user('owner', password='pass')
         viewer = User.objects.create_user('viewer', password='pass')
-        event = Event.objects.create(user=owner, title='Owner event', date='2026-11-01')
-        CalendarShare.objects.create(
-            owner=owner, viewer=viewer, permission=CalendarShare.READ
-        )
+        owner_calendar = Calendar.objects.create(owner= owner, name= 'Owner Calendar')
+        event = Event.objects.create(user=owner, title='Owner event', date=date.today(), calendar=owner_calendar)
+        CalendarShare.objects.create(calendar=owner_calendar, viewer=viewer,permission=CalendarShare.READ, status='accepted')
 
         self.client.force_login(viewer)
         response = self.client.get(reverse('edit_event', args=[event.id]))
         self.assertRedirects(response, reverse('calendar'))
 
-        share = CalendarShare.objects.get(owner=owner, viewer=viewer)
+        share = CalendarShare.objects.get(calendar=owner_calendar, viewer=viewer)        
         share.permission = CalendarShare.EDIT
         share.save()
         response = self.client.get(reverse('edit_event', args=[event.id]))
@@ -140,12 +150,16 @@ class CalendarProfileTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user('profile-owner')
         self.other = User.objects.create_user('profile-other')
+        self.calendar = Calendar.objects.create(owner=self.user, name = 'My Calendar')
+        self.other_calendar = Calendar.objects.create(owner=self.other, name = 'Other Calendar')
         self.client.force_login(self.user)
         self.today = date.today()
 
     def event(self, profile='work', **kwargs):
         data = dict(user=self.user, profile=profile, title=profile + ' meeting', date=self.today)
         data.update(kwargs)
+
+        data.setdefault('calendar', self.other_calendar if data.get('user') == self.other else self.calendar)
         return Event.objects.create(**data)
 
     def test_filter_includes_current_and_future_but_not_past_or_private(self):
@@ -163,35 +177,35 @@ class CalendarProfileTests(TestCase):
         own = self.event()
         shared = self.event('school', user=self.other)
         shared.shared_with.add(self.user)
-        CalendarShare.objects.create(owner=self.other, viewer=self.user)
+        CalendarShare.objects.create(calendar = self.other_calendar, viewer = self.user, permission = CalendarShare.READ, status = 'accepted')
         personal = self.event('personal')
-        response = self.client.get(reverse('calendar'), {'profile': 'all'})
-        self.assertEqual({e.pk for e in response.context['events']}, {own.pk, shared.pk, personal.pk})
-        self.assertEqual(len(response.context['events']), 3)
-        school = self.client.get(reverse('calendar'), {'profile': 'school'})
+        response = self.client.get(reverse('calendar'), {'profile': 'all', 'calendar_id': self.calendar.id})
+        self.assertEqual({e.pk for e in response.context['events']}, {own.pk, personal.pk})
+        self.assertEqual(len(response.context['events']), 2)
+        school = self.client.get(reverse('calendar'), {'profile': 'school', 'calendar_id': 'shared'})
         self.assertEqual(school.context['events'], [shared])
         self.assertNotIn(shared.pk, school.context['editable_event_ids'])
 
     def test_each_tab_assigns_profile_and_rejects_post_override(self):
         for profile in Event.Profile.values:
-            response = self.client.post(reverse('add_event') + '?profile=' + profile, {
+            response = self.client.post(reverse('add_event') + '?profile=' + profile + '&calendar_id=' + str(self.calendar.id), {
                 'title': profile, 'date': self.today.isoformat(), 'profile': 'invalid',
             })
-            self.assertRedirects(response, reverse('calendar') + '?profile=' + profile)
+            self.assertRedirects(response, reverse('calendar') + '?profile=' + profile + '&calendar_id=' + str(self.calendar.id))
             self.assertEqual(Event.objects.get(title=profile).profile, profile)
 
     def test_all_requires_explicit_valid_profile(self):
         for profile in ['', 'all', 'invalid']:
-            response = self.client.post(reverse('add_event') + '?profile=all', {
+            response = self.client.post(reverse('add_event') + '?profile=all&calendar_id=' + str(self.calendar.id), {
                 'title': 'Choose me', 'date': self.today.isoformat(), 'profile': profile,
             })
             self.assertEqual(response.status_code, 200)
             self.assertIn('profile', response.context['form'].errors)
         self.assertFalse(Event.objects.exists())
-        response = self.client.post(reverse('add_event') + '?profile=all', {
+        response = self.client.post(reverse('add_event') + '?profile=all&calendar_id=' + str(self.calendar.id), {
             'title': 'Chosen', 'date': self.today.isoformat(), 'profile': 'school',
         })
-        self.assertRedirects(response, reverse('calendar') + '?profile=all')
+        self.assertRedirects(response, reverse('calendar') + '?profile=all&calendar_id=' + str(self.calendar.id))
         self.assertEqual(Event.objects.get().profile, 'school')
 
     def test_invalid_profile_falls_back_to_all(self):
@@ -218,7 +232,7 @@ class CalendarProfileTests(TestCase):
         response = self.client.post(reverse('edit_event', args=[event.pk]) + '?profile=all', {
             'title': 'Moved', 'date': self.today.isoformat(), 'profile': 'school',
         })
-        self.assertRedirects(response, reverse('calendar') + '?profile=all')
+        self.assertRedirects(response, reverse('calendar') + '?profile=all&calendar_id=' + str(self.calendar.id))
         event.refresh_from_db()
         self.assertEqual(event.profile, 'school')
 
@@ -230,7 +244,7 @@ class CalendarProfileTests(TestCase):
         self.event('work', user=self.other)
         response = self.client.get(reverse('calendar'), {'profile': 'work', 'date': self.today.isoformat()})
         self.assertEqual(response.context['events'], [chosen])
-        self.assertContains(response, 'Show today &amp; upcoming')
+        self.assertContains(response, 'Back to month view')
         self.assertContains(response, 'selected-day')
 
     def test_selected_past_day_and_empty_day(self):
@@ -245,7 +259,7 @@ class CalendarProfileTests(TestCase):
     def test_invalid_day_falls_back_to_agenda_and_links_keep_profile(self):
         response = self.client.get(reverse('calendar'), {'date': 'not-a-date', 'profile': 'school'})
         self.assertIsNone(response.context['selected_date'])
-        self.assertContains(response, '?profile=school&amp;date=')
+        self.assertContains(response, f'?calendar_id={self.calendar.id}&amp;profile=school&amp;month={self.today:%Y-%m}&amp;date=')
 
 
     def test_month_navigation_crosses_years_and_keeps_profile(self):
@@ -253,8 +267,9 @@ class CalendarProfileTests(TestCase):
         self.assertEqual(response.context['displayed_month'], date(2027, 1, 1))
         self.assertEqual(response.context['previous_month'], date(2026, 12, 1))
         self.assertEqual(response.context['next_month'], date(2027, 2, 1))
-        self.assertContains(response, '?profile=work&amp;month=2026-12')
-        self.assertContains(response, '?profile=school&amp;month=2027-01')
+        self.assertContains(response, 'profile=work&amp;month=2026-12')
+        self.assertContains(response, 'profile=school&amp;month=2027-01')
+        self.assertContains(response, 'calendar_id=' + str(self.calendar.id))
 
     def test_leap_month_markers_and_invalid_month(self):
         event = self.event(date=date(2028, 2, 29))
@@ -289,11 +304,13 @@ class CalendarProfileTests(TestCase):
             self.event()
         event = self.event(user=self.other)
         event.shared_with.add(self.user)
-        CalendarShare.objects.create(owner=self.other, viewer=self.user)
-        response = self.client.get(reverse('calendar'))
+        CalendarShare.objects.create(calendar=self.other_calendar, viewer=self.user, permission=CalendarShare.READ, status='accepted')
+        response = self.client.get(reverse('calendar'), {'calendar_id': self.calendar.id})
+        self.assertIsNone(response.context['upcoming_canon'])
+        self.event()
+        response = self.client.get(reverse('calendar'), {'calendar_id': self.calendar.id})
         self.assertEqual(response.context['upcoming_canon']['date'], self.today)
         self.assertEqual(response.context['upcoming_canon']['count'], 3)
-
 
     def test_canon_markers_visible_in_every_profile_without_mixing_agendas(self):
         for profile in ['work', 'school', 'personal']:
@@ -305,7 +322,8 @@ class CalendarProfileTests(TestCase):
             self.assertEqual(set(cell['profiles']), {'work', 'school', 'personal'})
             self.assertEqual(response.context['upcoming_canon']['count'], 3)
             self.assertEqual(len(response.context['events']), 3 if profile == 'all' else 1)
-            self.assertContains(response, '?profile=all&amp;date=' + self.today.isoformat())
+            self.assertContains(response, 'profile=all&amp;date=' + self.today.isoformat())
+            self.assertContains(response, 'calendar_id=' + str(self.calendar.id))
 
     def test_normal_dots_stay_filtered_and_private_events_do_not_trigger_canon(self):
         self.event('work')
@@ -320,9 +338,8 @@ class CalendarProfileTests(TestCase):
 class CalendarReminderTests(TestCase):
     def test_reminder_controls_and_event_metadata_render_for_signed_in_user(self):
         user = User.objects.create_user('reminder-user')
-        event = Event.objects.create(
-            user=user, title='Timed event', date=date.today(), time='12:34:00',
-        )
+        user_calendar = Calendar.objects.create(owner=user, name='My Calendar')
+        event = Event.objects.create(user=user, title='Timed event', date=date.today(), time='12:34:00',calendar=user_calendar)
         self.client.force_login(user)
 
         response = self.client.get(reverse('calendar'))
@@ -341,6 +358,7 @@ class CalendarReminderTests(TestCase):
 class HolidayCalendarTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user('holiday-viewer')
+        self.calendar = Calendar.objects.create(owner=self.user, name='My Calendar')
         self.client.force_login(self.user)
         self.url = reverse('calendar')
 
@@ -372,7 +390,7 @@ class HolidayCalendarTests(TestCase):
 
     def test_holidays_and_all_filters_render_expected_agenda_and_month(self):
         day = date(2026, 7, 4)
-        Event.objects.create(user=self.user, title='Team meetup', date=day, profile='work')
+        Event.objects.create(user=self.user, title='Team meetup', date=day, profile='work', calendar=self.calendar)
         for profile in ('holidays', 'all', 'work', 'school', 'personal'):
             with self.subTest(profile=profile):
                 response = self.client.get(self.url, {'profile': profile, 'date': day})
@@ -425,7 +443,7 @@ class HolidayCalendarTests(TestCase):
         day = date(2026, 12, 25)
         event = Event.objects.create(
             user=self.user, title='Family dinner', profile=Event.Profile.PERSONAL,
-            date=day, time='18:30:00',
+            date=day, time='18:30:00', calendar = self.calendar
         )
 
         response = self.client.get(self.url, {'profile': 'all', 'date': day})
