@@ -16,7 +16,7 @@
                     <div class="event-summary">
                         <span class="event-profile"><i class="profile-dot" aria-hidden="true"></i>{{ event.get_profile_display }}</span>
                         <h3>{{ event.title }}</h3>
-                        <p class="event-date">{{ event.date|date:'l, F j' }}</p>
+                        <p class="event-date">{{ event.date|date:'l, F j' }}{% if event.end_date %} &ndash; {{ event.end_date|date:'l, F j, Y' }}{% endif %}</p>
                         {% if event.calendar.owner != user %}
                         <p class="event-date">From {{ event.calendar.owner.username }}'s calendar</p>
                         {% endif %}

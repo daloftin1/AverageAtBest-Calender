@@ -593,3 +593,110 @@ class CalendarManagerTests(TestCase):
 
 
     
+
+
+class MultiDayEventTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('multi-day-owner')
+        self.calendar = Calendar.objects.create(owner=self.user, name='Multi-day Calendar')
+        self.client.force_login(self.user)
+
+    def event(self, **kwargs):
+        data = dict(user=self.user, calendar=self.calendar, title='Conference', profile='work',
+                    date=date(2028, 2, 28), end_date=date(2028, 3, 2))
+        data.update(kwargs)
+        return Event.objects.create(**data)
+
+    def test_create_edit_and_clear_end_date(self):
+        data = {'title': 'Conference', 'profile': 'work', 'date': '2028-02-28',
+                'end_date': '2028-03-02'}
+        self.assertEqual(self.client.post(reverse('add_event') + '?calendar_id=' + str(self.calendar.pk), data).status_code, 302)
+        event = Event.objects.get()
+        self.assertEqual(event.end_date, date(2028, 3, 2))
+        url = reverse('edit_event', args=[event.pk])
+        self.assertContains(self.client.get(url), 'type="date" name="end_date"')
+        data['end_date'] = '2028-03-03'
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        event.refresh_from_db()
+        self.assertEqual(event.end_date, date(2028, 3, 3))
+        data['end_date'] = ''
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        event.refresh_from_db()
+        self.assertIsNone(event.end_date)
+
+    def test_invalid_range_rejected_on_create_and_edit(self):
+        data = {'title': 'Invalid', 'profile': 'work', 'date': '2028-03-02',
+                'end_date': '2028-03-01'}
+        response = self.client.post(reverse('add_event') + '?calendar_id=' + str(self.calendar.pk), data)
+        self.assertIn('end_date', response.context['form'].errors)
+        self.assertFalse(Event.objects.exists())
+        event = self.event()
+        response = self.client.post(reverse('edit_event', args=[event.pk]), data)
+        self.assertIn('end_date', response.context['form'].errors)
+        event.refresh_from_db()
+        self.assertEqual(event.end_date, date(2028, 3, 2))
+
+    def test_model_validation_and_equal_end_date(self):
+        from django.core.exceptions import ValidationError
+        event = self.event(end_date=date(2028, 2, 27))
+        with self.assertRaises(ValidationError):
+            event.full_clean()
+        event.end_date = event.date
+        event.full_clean()
+        event.end_date = None
+        event.full_clean()
+
+    def test_every_cell_inclusive_across_leap_day_and_month_boundary(self):
+        event = self.event()
+        for month, expected in [('2028-02', {28, 29}), ('2028-03', {1, 2})]:
+            response = self.client.get(reverse('calendar'), {'month': month})
+            cells = [cell for week in response.context['weeks'] for cell in week]
+            self.assertEqual({cell['number'] for cell in cells if event in cell['events']}, expected)
+
+    def test_selected_day_includes_range_and_excludes_adjacent_days(self):
+        event = self.event()
+        for day, expected in [('2028-02-27', []), ('2028-02-28', [event]),
+                              ('2028-02-29', [event]), ('2028-03-02', [event]),
+                              ('2028-03-03', [])]:
+            response = self.client.get(reverse('calendar'), {'date': day})
+            self.assertEqual(response.context['events'], expected)
+
+    def test_ongoing_event_appears_today_and_expired_event_is_excluded(self):
+        today = date.today()
+        ongoing = self.event(date=today - timedelta(days=2), end_date=today)
+        self.event(date=today - timedelta(days=3), end_date=today - timedelta(days=1))
+        response = self.client.get(reverse('calendar'))
+        self.assertEqual(response.context['today_events'], [ongoing])
+        self.assertIn({'event': ongoing}, response.context['today_agenda'])
+        self.assertEqual(response.context['events'], [ongoing])
+        self.assertEqual(response.context['upcoming_events'], [])
+
+    def test_sharing_and_profile_filters_preserved(self):
+        other = User.objects.create_user('multi-day-other')
+        other_calendar = Calendar.objects.create(owner=other, name='Shared Calendar')
+        shared = self.event(user=other, calendar=other_calendar)
+        shared.shared_with.add(self.user)
+        CalendarShare.objects.create(calendar=other_calendar, viewer=self.user,
+                                     status=CalendarShare.ACCEPTED)
+        self.event(profile='school', calendar=other_calendar, user=other)
+        self.event(title='Private calendar event')
+        for calendar_id in [other_calendar.pk, 'shared']:
+            response = self.client.get(reverse('calendar'), {
+                'date': '2028-02-29', 'profile': 'work', 'calendar_id': calendar_id,
+            })
+            self.assertEqual(response.context['events'], [shared])
+            cell = next(c for week in response.context['weeks'] for c in week if c['number'] == 29)
+            self.assertEqual(cell['events'], [shared])
+            self.assertNotIn(shared.pk, response.context['editable_event_ids'])
+
+    def test_canon_counts_overlaps_once_and_handles_last_supported_date(self):
+        today = date.today()
+        self.event(date=today - timedelta(days=1), end_date=today + timedelta(days=1))
+        for profile in ['school', 'personal']:
+            self.event(profile=profile, date=today, end_date=today)
+        response = self.client.get(reverse('calendar'))
+        self.assertEqual(response.context['upcoming_canon']['date'], today)
+        self.assertEqual(response.context['upcoming_canon']['count'], 3)
+        self.event(date=date.max, end_date=date.max)
+        response = self.client.get(reverse('calendar'), {'month': '9999-12'})
+        self.assertEqual(response.status_code, 200)

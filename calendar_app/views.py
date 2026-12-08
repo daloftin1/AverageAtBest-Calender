@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import login
-from django.db.models import Count, Q
+from django.db.models import Q
 from django.core.mail import send_mail
 from django.urls import reverse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -151,25 +151,45 @@ def calendar_view(request):
     else:   
         visible = Event.objects.filter( calendar= active_calendar).select_related('user', 'calendar')
     all_visible = visible
-    upcoming_canon = None if profile == 'holidays' else (visible.filter(date__gte=today).values('date')
-                      .annotate(count=Count('id', distinct=True))
-                      .filter(count__gte=3).order_by('date').first())
-    if upcoming_canon:
-        upcoming_canon['profiles'] = sorted(set(
-            visible.filter(date=upcoming_canon['date']).values_list('profile', flat=True)
-        ))
+    # Counts change only at event boundaries; avoid expanding long date ranges.
+    boundaries = defaultdict(lambda: defaultdict(int))
+    canon_events = visible.none() if profile == 'holidays' else visible
+    for event in canon_events.filter(Q(date__gte=today) | Q(end_date__gte=today)):
+        boundaries[max(event.date, today).toordinal()][event.profile] += 1
+        boundaries[(event.end_date or event.date).toordinal() + 1][event.profile] -= 1
+    counts = defaultdict(int)
+    upcoming_canon = None
+    for ordinal, changes in sorted(boundaries.items()):
+        for event_profile, change in changes.items():
+            counts[event_profile] += change
+        if sum(counts.values()) >= 3:
+            upcoming_canon = {
+                'date': date.fromordinal(ordinal), 'count': sum(counts.values()),
+                'profiles': sorted(key for key, count in counts.items() if count),
+            }
+            break
     if profile == 'holidays':
         visible = visible.none()
         all_visible = all_visible.none()
     elif profile != 'all':
         visible = visible.filter(profile=profile)
-    events = list(visible.filter(date=selected_date).order_by('id') if selected_date
-                  else visible.filter(date__gte=today).order_by('date', 'id'))
-    month_events = all_visible.filter(date__year=displayed_month.year, date__month=displayed_month.month)
+    events = list(visible.filter(
+        Q(date=selected_date) | Q(date__lte=selected_date, end_date__gte=selected_date)
+    ).order_by('id') if selected_date else visible.filter(
+        Q(date__gte=today) | Q(end_date__gte=today)
+    ).order_by('date', 'id'))
+    month_start = displayed_month.replace(day=1)
+    month_end = displayed_month.replace(day=calendar.monthrange(displayed_month.year, displayed_month.month)[1])
+    month_events = all_visible.filter(date__lte=month_end).filter(
+        Q(date__gte=month_start) | Q(end_date__gte=month_start)
+    )
     can_edit = can_edit_calendar(request.user, active_calendar) 
     by_date = defaultdict(list)
     for event in month_events:
-        by_date[event.date].append(event)
+        start = max(event.date, month_start)
+        end = min(event.end_date or event.date, month_end)
+        for offset in range((end - start).days + 1):
+            by_date[start + timedelta(days=offset)].append(event)
     holidays_by_date = defaultdict(list)
     agenda_holidays = []
     if show_holidays:
@@ -185,7 +205,7 @@ def calendar_view(request):
             agenda_holidays = us_holidays(today, today + timedelta(days=365))
 
     agenda = sorted(
-        [(event.date, {'event': event}) for event in events]
+        [(max(event.date, today), {'event': event}) for event in events]
         + [(holiday.date, {'holiday': holiday}) for holiday in agenda_holidays],
         key=lambda item: item[0],
     )
@@ -220,7 +240,7 @@ def calendar_view(request):
         'upcoming_canon': upcoming_canon,
         'profile_label': dict([*Event.Profile.choices, ('holidays', 'Holidays')]).get(profile, 'All'),
         'profiles': [*Event.Profile.choices, ('holidays', 'Holidays'), ('all', 'ALL')],
-        'today_events': [event for event in events if event.date == today],
+        'today_events': [event for event in events if event.date <= today <= (event.end_date or event.date)],
         'upcoming_events': [event for event in events if event.date > today],
         'active_calendar': active_calendar,
         'available_calendars': available_calendars,

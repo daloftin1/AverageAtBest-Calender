@@ -48,7 +48,7 @@
                     </div>
                     <div class="event-summary">
                         <h3>{{ event.title }}</h3>
-                        <p class="event-date">{{ event.date|date:'l, F j' }}
+                        <p class="event-date">{{ event.date|date:'l, F j' }}{% if event.end_date %} &ndash; {{ event.end_date|date:'l, F j, Y' }}{% endif %}
                             {% if event.time %}
                                 at {{ event.time|time:'g:i A'}}
                             {% endif %}
