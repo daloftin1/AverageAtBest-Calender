@@ -1,4 +1,5 @@
 from django.db import models
+from django.core.exceptions import ValidationError
 from django.contrib.auth.models import User
 
 
@@ -14,8 +15,14 @@ class Event(models.Model):
     shared_with = models.ManyToManyField(User, blank=True, related_name='shared_events')
     title = models.CharField(max_length=100)
     date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
     time = models.TimeField(null=True, blank=True)
     description = models.TextField(blank=True)
+
+    def clean(self):
+        super().clean()
+        if self.date and self.end_date and self.end_date < self.date:
+            raise ValidationError({'end_date': 'End date cannot precede the start date.'})
 
     def __str__(self):
         return f"{self.title} ({self.date})"
