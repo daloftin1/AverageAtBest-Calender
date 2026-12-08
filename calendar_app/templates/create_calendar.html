@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Create Calendar | Calendar{% endblock %}
+
+{% block content %}
+<main class="auth-page">
+    <h1>Create Calendar</h1>
+    <form method="post">
+{% csrf_token %}
+<label for="calendar_name">Calendar Name</label>
+<input type="text" id="calendar_name" name="name" maxlength="100" placeholder="Enter calendar name" required>
+
+<button class="button button-primary" type="submit">Create Calendar</button>    
+
+<a class="button button-secondary" href="{% url 'calendar' %}">Cancel</a>
+</form>
+</main>
+{% endblock %}

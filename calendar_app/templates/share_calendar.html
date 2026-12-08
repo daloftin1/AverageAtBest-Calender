@@ -5,26 +5,30 @@
 {% block content %}
 <main class="auth-page">
     <section class="auth-card form-card" aria-labelledby="share-title">
-        <h1 id="share-title">Share calendar</h1>
+        <h1 id="share-title">Share {{ active_calendar.name }}</h1>
         <form method="post">
             {% csrf_token %}
             {{ form.as_p }}
             <button class="login-button" type="submit">Share calendar</button>
         </form>
-        <h2>People with access</h2>
+        <h2>Calendar invitations and access</h2>
         <ul class="sharing-list">
             {% for share in shares %}
             <li>
                 {{ share.viewer.username }}
                 {% if share.viewer.email %}({{ share.viewer.email }}){% endif %}
                 — {{ share.get_permission_display }}
-                <a href="{% url 'unshare_calendar' share.id %}">Remove</a>
+                — {{ share.get_status_display }}
+                <form method="post" action="{% url 'unshare_calendar' share.id %}" class="remove-share-form">
+                    {% csrf_token %}
+                    <button class="remove-share-button" type="submit">Remove</button>
+                </form>
             </li>
             {% empty %}
             <li>Your calendar is not shared with anyone.</li>
             {% endfor %}
         </ul>
-        <p class="auth-footer"><a href="{% url 'calendar' %}">Back to calendar</a></p>
+        <p class="auth-footer"><a href="{% url 'calendar' %}?calendar_id={{ active_calendar.id }}">Back to calendar</a></p>
     </section>
 </main>
 {% endblock %}

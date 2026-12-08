@@ -5,7 +5,8 @@
 {% block content %}
 <main class="auth-page">
     <section class="auth-card form-card" aria-labelledby="share-title">
-        <h1 id="share-title">Share “{{ event.title }}”</h1>
+        <h1 id="share-title">Share “{{ event.title }}”</h1>\
+        <p class="profile-form-note">Calendar: <strong>{{ event.calendar.name }}</strong></p>
         <form method="post">
             {% csrf_token %}
             {{ form.as_p }}
@@ -17,13 +18,16 @@
             <li>
                 {{ viewer.username }}
                 {% if viewer.email %}({{ viewer.email }}){% endif %}
-                <a href="{% url 'unshare_event' event.id viewer.id %}">Remove</a>
+                <form method="post" action="{% url 'unshare_event' event.id viewer.id %}?calendar_id={{ event.calendar.id }}&amp;profile={{ active_profile }}" class="inline-form">
+                    {% csrf_token %}
+                    <button type="submit" class="button button-compact button-danger" aria-label="Remove {{ viewer.username }}">Remove</button>
+                </form>
             </li>
             {% empty %}
             <li>This event is not shared with anyone.</li>
             {% endfor %}
         </ul>
-        <p class="auth-footer"><a href="{% url 'calendar' %}">Back to calendar</a></p>
+        <p class="auth-footer"><a href="{% url 'calendar' %}?calendar_id={{ event.calendar.id }}&amp;profile={{ active_profile }}">Back to calendar</a></p>
     </section>
 </main>
 {% endblock %}

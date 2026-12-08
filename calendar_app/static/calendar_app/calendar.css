@@ -544,3 +544,45 @@ a.upcoming-canon:focus-visible { outline: 2px solid var(--accent); outline-offse
 
 /* Center every date; dots sit just beneath without shifting the number. */
 .day-link:not(.canon-day) > .day-indicators { position: absolute; top: calc(50% + 14px); left: 50%; transform: translateX(-50%); }
+
+.calendar-manager{margin-bottom: 20px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; font-weight: 500;}
+
+.calendar-manager h2{margin-bottom: 14px; font-size: 20px; font-weight: 500;}
+
+.calendar-manager-list{list-style: none; margin: 0 0 16px; padding: 0;}
+
+.calendar-manager-item{display: flex; align-items: center; gap : 10px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line);}
+
+.calendar-manager-link {color: var(--ink); font-weight: 600; text-decoration: none; font-size: 14px; overflow-wrap: anywhere;}
+
+.calendar-manager-link:hover{color: var(--accent); text-decoration: underline;}
+
+.calendar-manager-active{color: var(--accent); font-weight: 600;}
+
+.calendar-manager-owner{color: var(--muted)}
+
+.calendar-manager-incoming{color: var(--muted); font-size:12px; overflow-wrap: anywhere;}
+
+.calendar-shares{margin-bottom: 20px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; font-weight: 500;}
+
+.calendar-shares h2{margin-bottom: 14px; font-size: 20px; font-weight: 500;}
+
+.calendar-shares-list{list-style: none; margin: 0 0 16px; padding: 0;}
+
+.calendar-shares-item{display: flex; align-items: center; gap : 10px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line);}
+
+.calendar-shares-owner {color: var(--ink); font-weight: 600; text-decoration: none; font-size: 14px; overflow-wrap: anywhere;}
+
+.button-danger{background: var(--surface); color: var(--error); border-color: var(--error); font-weight: 600; text-decoration: none; font-size: 14px; overflow-wrap: anywhere;}
+
+.button-danger:hover{background: var(--error); color: var(--surface); text-decoration: none;}
+
+.remove-share-form{display: inline-flex; margin-left: 8px}
+
+.remove-share-button{background: var(--surface); color: var(--error); border: 1px solid var(--error); border-radius: 8px; padding: 8px 12px; font-size: 12px; cursor: pointer;}
+
+.remove-share-form{display: inline-flex; margin-left: 8px;}
+
+.remove-share-button:hover{background: var(--error); color: var(--surface);}
+
+.remove-share-button:focus-visible{outline: 2px solid var(--accent); outline-offset: 3px;}

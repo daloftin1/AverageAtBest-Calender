@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block content %}
+<form method="post">
+    {% csrf_token %}
+    <section class="page-heading">
+    <h1>Rename Calendar</h1>
+    </section>
+    <label for="calendar_name">Calendar Name</label>
+    <input type="text" id="calendar_name" name="name" value = "{{active_calendar.name}}" maxlength="100" placeholder="Enter calendar name" required>
+    <button class="button button-primary" type="submit">Rename Calendar</button>
+    <a class="button button-secondary" href="{% url 'calendar' %}?calendar_id={{ active_calendar.id }}">Cancel</a>
+</form>
+{% endblock %}
