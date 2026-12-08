@@ -461,3 +461,135 @@ class HolidayCalendarTests(TestCase):
         self.assertIn(f'data-event-id="{event.pk}"', attrs)
         self.assertIn('data-event-date="2026-12-25"', attrs)
         self.assertIn('data-event-time="18:30:00"', attrs)
+
+class CalendarManagerTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username='calendar_owner', password='testpassword123')
+        self.calendar = Calendar.objects.create(
+            owner=self.user, name='My Calendar')
+        self.client.force_login(self.user)
+
+    def test_user_can_create_calendar(self):
+        response = self.client.post(
+            reverse('create_calendar'),
+            {'name': 'Work Calendar'}
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Calendar.objects.filter(owner = self.user, name = 'Work Calendar').exists())
+        self.assertEqual(Calendar.objects.filter(owner=self.user).count(), 2)
+
+    def test_user_can_rename_calendar(self):
+        response = self.client.post(reverse('rename_calendar', args=[self.calendar.id]), {'name': 'Updated Calendar'})
+        self.assertEqual(response.status_code, 302)
+        self.calendar.refresh_from_db()
+        self.assertEqual(self.calendar.name, 'Updated Calendar')
+
+    def test_user_can_delete_calendar(self):
+        second_calendar = Calendar.objects.create(owner=self.user,name='Second Calendar')
+
+        response = self.client.post(reverse('delete_calendar', args=[second_calendar.id]))
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Calendar.objects.filter(id=second_calendar.id).exists())
+        self.assertTrue(Calendar.objects.filter(id=self.calendar.id).exists())
+
+    def test_user_cannot_delete_last_calendar(self):
+        response = self.client.post(reverse('delete_calendar', args=[self.calendar.id]))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue( Calendar.objects.filter(id=self.calendar.id).exists())
+        self.assertEqual(Calendar.objects.filter(owner=self.user).count(), 1)
+
+    def test_delete_button_hidden_for_last_calendar(self):
+        response = self.client.get(reverse('calendar'))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(
+            response,
+            reverse('delete_calendar', args=[self.calendar.id])) 
+        
+    def test_user_can_switch_calendars(self):
+        second_calendar = Calendar.objects.create(owner=self.user, name='Second Calendar')
+        
+        first_event = Event.objects.create( user=self.user, calendar=self.calendar, title='First Event', date=date.today(),profile='work')
+
+        second_event = Event.objects.create(user=self.user, calendar=second_calendar, title='Second Event', date=date.today(), profile='work')
+        
+        response = self.client.get(reverse('calendar'), { 'calendar_id': self.calendar.id,  'profile': 'all'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(first_event, response.context['events'])
+        self.assertNotIn(second_event, response.context['events'])
+
+        response = self.client.get(reverse('calendar'), {'calendar_id': second_calendar.id,'profile': 'all'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(second_event, response.context['events'])
+        self.assertNotIn(first_event, response.context['events'])
+
+    def test_user_can_accept_calendar_invitation(self):
+        other_user = User.objects.create_user(username='other_owner', password='testpassword123')
+
+        other_calendar = Calendar.objects.create(owner=other_user, name='Shared Calendar')
+        
+        share = CalendarShare.objects.create(calendar=other_calendar,viewer=self.user, permission='read', status='pending'    )
+
+        response = self.client.post(reverse('accept_calendar_share', args=[share.id]))
+
+        self.assertEqual(response.status_code, 302)
+
+        share.refresh_from_db()
+
+        self.assertEqual(share.status, 'accepted')
+
+        response = self.client.get(reverse('calendar'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(other_calendar, response.context['available_calendars'])
+
+    def test_user_can_decline_calendar_invitation(self):
+        other_user = User.objects.create_user(username='other_owner',password='testpassword123')
+
+        other_calendar = Calendar.objects.create(owner = other_user, name = 'Shared Calendar')
+
+        share = CalendarShare.objects.create(calendar=other_calendar,viewer=self.user,permission='read', status='pending')
+        response = self.client.post(reverse('decline_calendar_share', args=[share.id]))
+        self.assertEqual(response.status_code, 302)
+        share.refresh_from_db()
+        self.assertEqual(share.status, 'declined')
+        response = self.client.get(reverse('calendar'))
+        
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(other_calendar, response.context['available_calendars'])
+
+    def test_user_cannot_rename_another_users_calendar(self):
+        other_user = User.objects.create_user(username='other_owner', password='testpassword123' )
+
+        other_calendar = Calendar.objects.create(owner = other_user, name='Original Calendar')
+
+        response = self.client.post(reverse('rename_calendar', args=[other_calendar.id]), {'name': 'Unauthorized Name'})
+
+        self.assertEqual(response.status_code, 404)
+
+        other_calendar.refresh_from_db()
+
+        self.assertEqual(other_calendar.name, 'Original Calendar')
+    def test_user_cannot_delete_another_users_calendar(self):
+        other_user = User.objects.create_user(username='other_owner',password='testpassword123')
+
+        other_calendar = Calendar.objects.create(owner=other_user,name='Original Calendar')
+
+        Calendar.objects.create(owner=other_user, name='Second Calendar')
+
+        response = self.client.post(reverse('delete_calendar', args=[other_calendar.id]))
+
+        self.assertEqual(response.status_code, 404)
+
+        self.assertTrue(Calendar.objects.filter(id=other_calendar.id).exists())
+        
+        
+
+
+
+
+
+    
